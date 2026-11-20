@@ -18,11 +18,18 @@ const rows = toolsFor("en" as never, dict("en" as never)).filter((t) => t.segmen
     id: `visayes-${t.segment}`,
     category: CATEGORY[t.segment] ?? "edit",
     canonical_site: "visayes",
-    path: `/en/${t.segment}/`,
+    path: `/${t.segment}/`, // the site adds /en/, /ru/ (locale_prefix: "all")
     languages: ["en", ...langs.filter((l) => l !== "en").sort()],
     schema: "WebApplication",
     name: t.name,
     blurb: t.blurb,
+    // Other sites list this tool in their reader's language: each locale's own heading and lead.
+    l10n: Object.fromEntries(
+      langs.filter((l) => l !== "en").sort().flatMap((l) => {
+        const x = toolsFor(l as never, dict(l as never)).find((y) => y.segment === t.segment);
+        return x ? [[l, { name: x.name, blurb: x.blurb }]] : [];
+      }),
+    ),
   };
 });
 

@@ -867,3 +867,8 @@ h1 {
    paints, so only one variant is ever drawn. Without script, variant 1 shows. */
 .cv { display: none; }
 html:not([data-cv]) .cv-1, html[data-cv="1"] .cv-1, html[data-cv="2"] .cv-2, html[data-cv="3"] .cv-3 { display: inline; }
+
+/* Video twins of these tools, on Life2Film (shared registry). Quiet: a list, not cards. */
+.elsewhere-head { margin: 1.5rem 0 0.5rem; font-size: 1rem; font-weight: 600; }
+.elsewhere { list-style: none; padding: 0; margin: 0; display: grid; gap: 0.4rem; }
+.elsewhere .blurb { color: var(--muted, #666); font-size: 0.9rem; }
