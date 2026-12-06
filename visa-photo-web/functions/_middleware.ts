@@ -90,6 +90,8 @@ async function asNegotiated(twin: Response): Promise<Response> {
   return out;
 }
 
+import { errorReporting } from "superduper-site-kit/errors";
+
 /**
  * Declared here rather than pulled from `@cloudflare/workers-types`: this is the only Function
  * in the project, and it uses two fields. A dependency for two fields is a dependency to keep
@@ -100,7 +102,7 @@ type PagesContext = {
   next: (input?: Request) => Promise<Response>;
 };
 
-export const onRequest = async ({ request, next }: PagesContext): Promise<Response> => {
+const negotiate = async ({ request, next }: PagesContext): Promise<Response> => {
   if (request.method !== "GET" && request.method !== "HEAD") return next();
 
   const url = new URL(request.url);
@@ -144,3 +146,7 @@ export const onRequest = async ({ request, next }: PagesContext): Promise<Respon
   // that asked for markdown — which is every agent, and the whole point of the file.
   return withVary(await next());
 };
+
+// Errors first: it wraps the negotiation and every Function after it, so a throw and every 5xx
+// reach analytics.superduperai.co/dashboard/errors. See superduper-site-kit/errors.
+export const onRequest = [errorReporting({ source: "visaphoto" }), negotiate];
