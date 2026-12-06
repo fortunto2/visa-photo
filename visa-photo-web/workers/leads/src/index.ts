@@ -14,6 +14,7 @@
 import { handleChat } from "./chat";
 import { handleNotify } from "./notify";
 import { sendDue } from "./notify-send";
+import { withErrorReporting } from "superduper-site-kit/errors";
 
 /** Set with `wrangler secret put`; kept out of wrangler.jsonc because the repo is public. */
 interface Secrets {
@@ -226,7 +227,7 @@ const RETRY_DAYS = 7;
 
 type Row = Lead & { id: number; ip_country: string | null; created_at: string };
 
-export default {
+const handler = {
   fetch(request, env, ctx) {
     const { pathname } = new URL(request.url);
     if (pathname === "/api/chat") {
@@ -268,3 +269,6 @@ export default {
     await sendDue(env);
   },
 } satisfies ExportedHandler<Bindings>;
+
+// superduper-analytics: a throw, a 5xx or a failed cron lands at analytics.superduperai.co/dashboard/errors.
+export default withErrorReporting(handler, { source: "visaphoto" });
