@@ -17,3 +17,5 @@ tools/rembg-vision
 docs/seo/watch.log
 docs/seo/launchd.out
 docs/seo/launchd.err
+tools/face-geom
+tools/specs.cache.json
