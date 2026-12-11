@@ -3,9 +3,47 @@
   "_doc": "Targets and weights of the visaphoto loss (solopreneur harness/analytics-loop/site_loss.py, one script for every site; run: python3 ~/startups/solopreneur/harness/analytics-loop/site_loss.py docs/feedback/targets.json). Set 2026-12-12 by run-loop#4 from the best 7-day window in the last 12 weeks, rounded: a target is where the site has already been, not a wish. The window to 29 Oct 2026 (570 visitors, 81/day) is a one-off burst and sets no target. Raise a target when it is met two weeks running.",
   "min_base": 20,
   "terms": {
-    "people_per_day": {"per_day": ["page_viewed"], "target": 24, "weight": 3, "means": "visitors a day; 23.7 to 22 Oct 2026"},
-    "checked": {"num": ["photo_checked"], "den": ["page_viewed"], "target": 0.6, "weight": 2, "means": "of visitors, how many checked a photo; 0.62 to 10 Dec"},
-    "downloaded": {"num": ["photo_downloaded"], "den": ["photo_checked"], "target": 0.4, "weight": 3, "means": "of those who checked a photo, how many downloaded the result; 0.42 to 26 Nov, 0.40 to 24 Sep"},
-    "out": {"num": ["partner_clicked", "consult_opened"], "den": ["page_viewed"], "target": 0.08, "weight": 1, "means": "of visitors, how many went to a partner or opened the consult; 0.084 to 26 Nov"}
+    "people_per_day": {
+      "per_day": [
+        "page_viewed"
+      ],
+      "target": 24,
+      "weight": 3,
+      "means": "visitors a day; 23.7 to 22 Oct 2026"
+    },
+    "checked": {
+      "num": [
+        "photo_checked"
+      ],
+      "den": [
+        "page_viewed"
+      ],
+      "target": 0.6,
+      "weight": 2,
+      "means": "of visitors, how many checked a photo; 0.62 to 10 Dec"
+    },
+    "downloaded": {
+      "num": [
+        "photo_downloaded"
+      ],
+      "den": [
+        "preset_selected"
+      ],
+      "target": 0.75,
+      "weight": 3,
+      "means": "of makers (preset_selected), how many downloaded the photo; 0.77 to 26 Nov (n=30). Not of photo_checked: that fires mostly on /check/ pages, a different job (run-loop#41)"
+    },
+    "out": {
+      "num": [
+        "partner_clicked",
+        "consult_opened"
+      ],
+      "den": [
+        "page_viewed"
+      ],
+      "target": 0.08,
+      "weight": 1,
+      "means": "of visitors, how many went to a partner or opened the consult; 0.084 to 26 Nov"
+    }
   }
 }

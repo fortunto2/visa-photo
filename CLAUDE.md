@@ -5,7 +5,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Loss
 
 `python3 ~/startups/solopreneur/harness/analytics-loop/site_loss.py docs/feedback/targets.json`: visitors a day,
-checked, downloaded (of checked), out (partner or consult). A change names the term it moves.
+checked, downloaded (of makers), out (partner or consult). A change names the term it moves.
 
 ## Build & Run
 
