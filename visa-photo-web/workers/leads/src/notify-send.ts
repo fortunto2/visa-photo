@@ -9,16 +9,17 @@
  *
  * From then on the hourly cron mails everyone on that topic who has not had it, a batch per run,
  * in the language of the page they signed up on. An address is marked the moment its mail is
- * accepted, so a run that dies halfway sends nobody twice. An address Cloudflare refuses for
- * itself (malformed, suppressed, bounced) is marked with the reason and skipped; any other refusal
- * (daily quota, rate limit, sending not enabled) ends the run, and the next hour carries on.
+ * accepted, so a run that dies halfway sends nobody twice. An address Mailroom refuses for itself
+ * (malformed: a 422) is marked with the reason and skipped; any other refusal (key, rate, outage)
+ * ends the run, and the next hour carries on. Mailroom drops suppressed addresses on its own.
  *
  * mail-gate: allow no public door: a row inserted by hand starts it, and it mails only the notify list (guard.ts guards sign-ups)
  *
- * Sending to addresses outside the account needs Cloudflare Email Sending on visayes.app: the
- * Workers Paid plan and `npx wrangler email sending enable visayes.app`. Without it every send is
- * refused, the run stops at the first address, and nobody is marked.
+ * Sent through Mailroom from hello@news.visayes.app (src/mailroom.ts): Cloudflare's send_email
+ * binding cannot mail addresses outside the account without the paid Email Sending plan.
  */
+
+import { sendMail, type MailroomEnv } from "./mailroom";
 
 export interface DueSend {
   topic: string;
@@ -49,12 +50,6 @@ interface MailParts {
 /** Addresses per cron run: each costs a send and an update, well inside a Worker's subrequests. */
 export const BATCH = 100;
 
-/** Who the message is from, and where a reply goes (the address the privacy page gives). */
-const FROM = { email: "hello@visayes.app", name: "visayes" };
-const REPLY_TO = "info@superduperai.co";
-
-/** Refusals about one address; anything else is about the account and stops the run. */
-const PER_ADDRESS = new Set(["E_VALIDATION_ERROR", "E_RECIPIENT_SUPPRESSED", "E_DELIVERY_FAILED"]);
 
 /** The DV-2027 message in every language its notice is shown in; anything else gets English. */
 const DV_2027: Record<string, (p: MailParts) => Mail> = {
@@ -166,7 +161,7 @@ export function unsubscribeUrl(origin: string, token: string): string {
 }
 
 /** Mails the next batch for every started topic. Called from the hourly cron. */
-export async function sendDue(env: Env): Promise<void> {
+export async function sendDue(env: Env & MailroomEnv): Promise<void> {
   const { results: sends } = await env.DB.prepare("SELECT topic, opens, closes FROM notify_sends").all<DueSend>();
   for (const send of sends) {
     const { results } = await env.DB.prepare(
@@ -181,12 +176,10 @@ export async function sendDue(env: Env): Promise<void> {
         console.error(`notify ${send.topic}: no message for it (topic text, or dates ${send.opens}..${send.closes})`);
         break;
       }
-      let error: string | null = null;
-      try {
-        await env.EMAIL.send({
-          from: FROM,
+      const sent = await sendMail(
+        env,
+        {
           to: r.email,
-          replyTo: REPLY_TO,
           subject: mail.subject,
           text: mail.text,
           headers: {
@@ -194,15 +187,14 @@ export async function sendDue(env: Env): Promise<void> {
             "List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
             "Auto-Submitted": "auto-generated",
           },
-        });
-      } catch (e) {
-        const err = e as { code?: string; message?: string };
-        if (!PER_ADDRESS.has(err.code ?? "")) {
-          console.error(`notify ${send.topic}: stopped at subscriber ${r.id}: ${err.code ?? "error"}: ${err.message ?? String(e)}`);
-          return;
-        }
-        error = `${err.code}: ${err.message ?? ""}`.slice(0, 300);
+        },
+        [{ name: "topic", value: send.topic }],
+      );
+      if (!sent.ok && !sent.perAddress) {
+        console.error(`notify ${send.topic}: stopped at subscriber ${r.id}: ${sent.error}`);
+        return;
       }
+      const error = sent.ok ? null : sent.error;
       // Marked either way: a refused address is done too, and the 30-day deletion covers it.
       await env.DB.prepare(
         "UPDATE subscribers SET notified_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now'), notify_error = ?1 WHERE id = ?2",

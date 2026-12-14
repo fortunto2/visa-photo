@@ -16,6 +16,7 @@
 import { handleChat } from "./chat";
 import { handleNotify } from "./notify";
 import { sendDue } from "./notify-send";
+import { addContact, dropContact } from "./mailroom";
 import { withErrorReporting } from "superduper-site-kit/errors";
 
 /** Set with `wrangler secret put`; kept out of wrangler.jsonc because the repo is public. */
@@ -26,6 +27,8 @@ interface Secrets {
   LEAD_TO?: string;
   LEAD_CC_US?: string;
   ANTHROPIC_API_KEY?: string;
+  /** Mailroom organization key, used for the visayes brand only (src/mailroom.ts). */
+  MAILROOM_KEY?: string;
 }
 
 type Bindings = Env & Secrets;
@@ -154,6 +157,11 @@ async function storeLead(env: Bindings, ctx: ExecutionContext, lead: Lead, ipCou
     .first<{ id: number; created_at: string }>();
   if (!row) return 0;
   ctx.waitUntil(notify(env, row.id, lead, ipCountry, row.created_at));
+  // A lead that left an e-mail joins the Leads segment in Mailroom (a phone or messenger stays in D1).
+  if (EMAIL_RE.test(lead.contact))
+    ctx.waitUntil(
+      addContact(env, lead.contact.toLowerCase(), "leads", { lang: lead.lang, page: lead.page, destination: lead.destination }),
+    );
   return row.id;
 }
 
@@ -168,7 +176,7 @@ const handler = {
     if (pathname === "/api/chat") {
       return handleChat(request, env, (lead, ipCountry) => storeLead(env, ctx, lead, ipCountry));
     }
-    if (pathname === "/api/notify") return handleNotify(request, env);
+    if (pathname === "/api/notify") return handleNotify(request, env, ctx);
     // /api/lead (the consultation form) was removed 2026-12-15: the chat replaced the form, and
     // the door stayed open with no page using it and no captcha. Leads come from the chat only.
     // The notify route ends in a star (see wrangler.jsonc), so other paths under it land here.
@@ -188,19 +196,24 @@ const handler = {
       .all<Row>();
     for (const row of results) await notify(env, row.id, row, row.ip_country, row.created_at);
 
-    for (const table of ["leads", "chats"]) {
-      await env.DB.prepare(`DELETE FROM ${table} WHERE created_at < strftime('%Y-%m-%dT%H:%M:%SZ', 'now', ?1)`)
-        .bind(`-${KEEP_DAYS} days`)
-        .run();
-    }
+    const cutoff = `-${KEEP_DAYS} days`;
+    await env.DB.prepare("DELETE FROM chats WHERE created_at < strftime('%Y-%m-%dT%H:%M:%SZ', 'now', ?1)").bind(cutoff).run();
+    const { results: oldLeads } = await env.DB.prepare(
+      "DELETE FROM leads WHERE created_at < strftime('%Y-%m-%dT%H:%M:%SZ', 'now', ?1) RETURNING contact",
+    )
+      .bind(cutoff)
+      .all<{ contact: string }>();
     await env.DB.prepare("DELETE FROM hits WHERE at < strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-1 day')").run();
     // A notify address has done its job a month after the message went out, and waits a year at most.
-    await env.DB.prepare(
+    const { results: oldSubs } = await env.DB.prepare(
       `DELETE FROM subscribers WHERE notified_at < strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-30 days')
-       OR created_at < strftime('%Y-%m-%dT%H:%M:%SZ', 'now', ?1)`,
+       OR created_at < strftime('%Y-%m-%dT%H:%M:%SZ', 'now', ?1) RETURNING email`,
     )
-      .bind(`-${KEEP_DAYS} days`)
-      .run();
+      .bind(cutoff)
+      .all<{ email: string }>();
+    // The same people leave Mailroom (src/mailroom.ts) when they leave D1.
+    for (const email of new Set([...oldLeads.map((r) => r.contact.toLowerCase()), ...oldSubs.map((r) => r.email)]))
+      if (EMAIL_RE.test(email)) await dropContact(env, email);
 
     // The one message per notify topic, once a row in notify_sends has started it.
     await sendDue(env);

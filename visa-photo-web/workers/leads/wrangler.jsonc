@@ -49,6 +49,7 @@
   //   LEAD_CC_US        copied on requests about the United States
   //   TURNSTILE_SECRET  the shared Turnstile widget's secret (src/guard.ts)
   //   HIT_SALT          salt of the per-network hourly key (src/guard.ts)
+  //   MAILROOM_KEY      Mailroom key for the visayes brand: lists and the DV notice (src/mailroom.ts)
 
   "observability": { "enabled": true }
 }
