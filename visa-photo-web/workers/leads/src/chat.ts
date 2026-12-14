@@ -1,5 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
 import type { Lead } from "./index";
+import { guard } from "./guard";
 
 /**
  * The chat on visa pages. Its job is a request a person can follow up by hand, not a visa
@@ -7,7 +8,8 @@ import type { Lead } from "./index";
  * contact appears in what the person typed, code turns the conversation into an ordinary lead.
  *
  * What keeps it cheap and on task, in the order a message meets it:
- * - Origin check and a per-IP rate limit, as for the form.
+ * - Origin check and a per-IP rate limit; a new chat also needs a Turnstile token and is capped
+ *   per network per hour (guard.ts). Later turns name the chat by its random id.
  * - The history lives here, in D1. The browser sends only the new message, so nobody can hand the
  *   model a fake assistant turn or a rewritten system prompt.
  * - Hard limits in code: message length, turns per chat, and a daily spend ceiling.
@@ -21,6 +23,8 @@ import type { Lead } from "./index";
 
 export interface ChatEnv {
   DB: D1Database;
+  TURNSTILE_SECRET?: string;
+  HIT_SALT?: string;
   CHAT_LIMITER: RateLimit;
   ALLOWED_ORIGIN: string;
   ANTHROPIC_API_KEY?: string;
@@ -184,6 +188,8 @@ export async function handleChat(request: Request, env: ChatEnv, saveLead: SaveL
     ? await env.DB.prepare("SELECT * FROM chats WHERE id = ?1").bind(chatId).first<ChatRow>()
     : null;
   if (!chat) {
+    const refused = await guard(env, request, b, "chat");
+    if (refused) return json(refused.status, { ok: false, error: refused.error });
     chat = { id: crypto.randomUUID(), messages: "[]", user_turns: 0, off_topic: 0, lead_id: null, closed: 0, lang, page, country, doc, variant };
     await env.DB.prepare(
       "INSERT INTO chats (id, lang, page, country, doc, ip_country, variant) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",

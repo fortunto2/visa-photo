@@ -6,9 +6,15 @@
  * here: the message is src/notify-send.ts, started by hand once the State Department announces
  * dates. The address is not a lead and is not passed to consultants; the privacy page says so.
  *
+ * A post needs a Turnstile token and is capped per network per hour (guard.ts). No confirmation
+ * mail is sent at sign-up: the account cannot mail strangers (no Email Sending), and the list's one
+ * message carries an unsubscribe link (decided 2026-12-15).
+ *
  * A repeated address is accepted and stored once. The answer is the same either way, so the form
  * cannot be used to learn whether someone is on the list.
  */
+
+import { guard } from "./guard";
 
 /** Topics a notice may collect for. Anything else is refused, so the list cannot grow by itself. */
 export const NOTIFY_TOPICS = ["dv-2027"] as const;
@@ -54,7 +60,7 @@ function page(status: number, text: string): Response {
   );
 }
 
-export async function handleNotify(request: Request, env: Env): Promise<Response> {
+export async function handleNotify(request: Request, env: Env & { TURNSTILE_SECRET?: string; HIT_SALT?: string }): Promise<Response> {
   const url = new URL(request.url);
 
   // The link in the message (GET), and the mail client's one-click button (RFC 8058: a POST from
@@ -80,6 +86,9 @@ export async function handleNotify(request: Request, env: Env): Promise<Response
   }
   const sub = parseSubscription(body);
   if ("error" in sub) return sub.error === "spam" ? json(200, { ok: true }) : json(400, { ok: false, error: sub.error });
+  // Turnstile and the hourly cap per network (guard.ts), after the honeypot and before the row.
+  const refused = await guard(env, request, body as Record<string, unknown>, "notify");
+  if (refused) return json(refused.status, { ok: false, error: refused.error });
 
   const token = [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join("");
   await env.DB.prepare(

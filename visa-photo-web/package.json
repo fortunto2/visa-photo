@@ -11,7 +11,7 @@
     "check": "astro check",
     "predev": "npm run sync-ort",
     "dev": "astro dev",
-    "prebuild": "npm run sync-ort && npm run check-locales && npm run check-placeholders && npm run check",
+    "prebuild": "npm run sync-ort && npm run check-locales && npm run check-placeholders && site-mail-gate workers src && npm run check",
     "build": "astro build",
     "postbuild": "node scripts/check-titles.mjs",
     "preview": "astro preview",

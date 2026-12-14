@@ -89,3 +89,12 @@ CREATE TABLE IF NOT EXISTS notify_sends (
   closes      TEXT NOT NULL,
   created_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
 );
+
+-- One row per request that passed the captcha on /api/notify or a new chat (src/guard.ts), keyed by
+-- a salted hash of the IP with the day and hour, never the IP. Counted for the hourly cap per
+-- network; the hourly cron deletes rows older than a day. Added 2026-12-15.
+CREATE TABLE IF NOT EXISTS hits (
+  key  TEXT NOT NULL,
+  at   TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+);
+CREATE INDEX IF NOT EXISTS hits_key ON hits (key);

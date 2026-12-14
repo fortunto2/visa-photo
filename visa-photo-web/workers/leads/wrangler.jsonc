@@ -7,7 +7,7 @@
   // One path on the site's own domain, so the form posts same-origin and needs no CORS.
   // A Worker route runs before the Pages project behind the same hostname.
   "routes": [
-    { "pattern": "visayes.app/api/lead", "zone_name": "visayes.app" },
+    // /api/lead was removed 2026-12-15 (no form used it; leads come from the chat).
     { "pattern": "visayes.app/api/chat", "zone_name": "visayes.app" },
     // With the star: a route without one does not match a URL with a query string, and the
     // unsubscribe link is /api/notify?unsubscribe=<token> (found 2026-11-04).
@@ -45,8 +45,10 @@
     "LEAD_FROM": "leads@visayes.app"
   },
   // Secrets, set with `wrangler secret put`: the repo is public and these are people's inboxes.
-  //   LEAD_TO     where every request goes
-  //   LEAD_CC_US  copied on requests about the United States
+  //   LEAD_TO           where every request goes
+  //   LEAD_CC_US        copied on requests about the United States
+  //   TURNSTILE_SECRET  the shared Turnstile widget's secret (src/guard.ts)
+  //   HIT_SALT          salt of the per-network hourly key (src/guard.ts)
 
   "observability": { "enabled": true }
 }

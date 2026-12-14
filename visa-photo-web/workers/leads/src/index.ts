@@ -2,10 +2,12 @@
  * Consultation requests from the visa pages: stored in D1, then mailed.
  *
  * The site itself is static and promises that nothing about a visitor leaves the tab. This is
- * the one exception, and it is opt-in: a person types a name and a contact into a form and asks
- * to be put in touch with a consultant. So the Worker keeps exactly what was typed plus the page
- * it came from, and nothing that identifies them beyond that — the rate limit counts IPs at the
- * edge and never writes one down.
+ * the one exception, and it is opt-in: a person in the chat (chat.ts) types a contact and asks to
+ * be put in touch with a consultant. So the Worker keeps what was typed plus the page it came
+ * from, and nothing that identifies them beyond that: rate limits count IPs at the edge or as a
+ * salted hash (guard.ts) and never write one down.
+ *
+ * mail-gate: allow leads are mailed only to our own inboxes (Email Routing-verified LEAD_TO), and a lead exists only from a chat that passed Turnstile in chat.ts
  *
  * The row is written before the mail is sent. A mail that fails loses nothing: the request is in
  * the database with `email_error` set, and `make leads` lists it.
@@ -18,6 +20,9 @@ import { withErrorReporting } from "superduper-site-kit/errors";
 
 /** Set with `wrangler secret put`; kept out of wrangler.jsonc because the repo is public. */
 interface Secrets {
+  /** Turnstile widget secret and the salt of the per-network hourly key (guard.ts). */
+  TURNSTILE_SECRET?: string;
+  HIT_SALT?: string;
   LEAD_TO?: string;
   LEAD_CC_US?: string;
   ANTHROPIC_API_KEY?: string;
@@ -40,8 +45,6 @@ export interface Lead {
   variant?: string;
 }
 
-const LIMITS = { name: 100, contact: 200, message: 2000, page: 300 } as const;
-
 /** The country whose requests are copied to LEAD_CC_US. */
 const CC_COUNTRY = "united-states";
 
@@ -55,43 +58,6 @@ function json(status: number, body: Record<string, unknown>): Response {
   });
 }
 
-function text(value: unknown, max: number): string | null {
-  if (typeof value !== "string") return null;
-  const trimmed = value.trim();
-  return trimmed.length <= max ? trimmed : null;
-}
-
-/**
- * The request body as a lead, or the name of the first field that is wrong.
- *
- * `website` is a field people never see; a bot that fills every input fills it too. That case
- * is reported as "spam" so the caller can answer 200 and store nothing — telling a bot it was
- * caught only teaches it which field to skip.
- */
-export function parseLead(body: unknown): Lead | { error: string } {
-  if (!body || typeof body !== "object") return { error: "body" };
-  const b = body as Record<string, unknown>;
-
-  if (typeof b.website === "string" && b.website.trim() !== "") return { error: "spam" };
-  if (b.consent !== true) return { error: "consent" };
-
-  const name = text(b.name, LIMITS.name);
-  if (!name) return { error: "name" };
-  const contact = text(b.contact, LIMITS.contact);
-  if (!contact || contact.length < 3) return { error: "contact" };
-  const destination = text(b.destination, 40);
-  if (!destination || !/^[a-z-]{2,40}$/.test(destination)) return { error: "destination" };
-  const topic = text(b.topic ?? "", 20);
-  if (topic === null || !/^[a-z-]*$/.test(topic)) return { error: "topic" };
-  const message = text(b.message ?? "", LIMITS.message);
-  if (message === null) return { error: "message" };
-  const lang = text(b.lang, 5);
-  if (!lang || !/^[a-z]{2}$/.test(lang)) return { error: "lang" };
-  const page = text(b.page ?? "", LIMITS.page);
-  if (page === null || (page !== "" && !page.startsWith("/"))) return { error: "page" };
-
-  return { name, contact, destination, topic, message, lang, page };
-}
 
 /** Who gets the mail for this lead. Everyone gets LEAD_TO; US requests also go to LEAD_CC_US. */
 export function recipients(lead: Lead, env: Secrets): { to: string; cc?: string } | null {
@@ -178,37 +144,6 @@ async function notify(env: Bindings, id: number, lead: Lead, ipCountry: string |
     .run();
 }
 
-async function handle(request: Request, env: Bindings, ctx: ExecutionContext): Promise<Response> {
-  if (request.method !== "POST") return json(405, { ok: false, error: "method" });
-
-  // A form on another site posting here is the cheapest kind of spam; browsers always send Origin
-  // on a cross-origin POST, so anything not from the site is refused.
-  const origin = request.headers.get("origin");
-  if (origin !== env.ALLOWED_ORIGIN) {
-    console.warn(`refused origin: ${origin}`);
-    return json(403, { ok: false, error: "origin" });
-  }
-
-  const ip = request.headers.get("cf-connecting-ip") ?? "unknown";
-  const { success } = await env.LIMITER.limit({ key: ip });
-  if (!success) return json(429, { ok: false, error: "rate" });
-
-  let body: unknown;
-  try {
-    body = await request.json();
-  } catch {
-    return json(400, { ok: false, error: "body" });
-  }
-
-  const lead = parseLead(body);
-  if ("error" in lead) {
-    return lead.error === "spam" ? json(200, { ok: true }) : json(400, { ok: false, error: lead.error });
-  }
-
-  const id = await storeLead(env, ctx, lead, request.headers.get("cf-ipcountry"));
-  return id ? json(200, { ok: true }) : json(500, { ok: false, error: "store" });
-}
-
 /** Writes the row, then mails it in the background: the visitor has nothing to wait for once it exists. */
 async function storeLead(env: Bindings, ctx: ExecutionContext, lead: Lead, ipCountry: string | null): Promise<number> {
   const row = await env.DB.prepare(
@@ -234,7 +169,8 @@ const handler = {
       return handleChat(request, env, (lead, ipCountry) => storeLead(env, ctx, lead, ipCountry));
     }
     if (pathname === "/api/notify") return handleNotify(request, env);
-    if (pathname === "/api/lead") return handle(request, env, ctx);
+    // /api/lead (the consultation form) was removed 2026-12-15: the chat replaced the form, and
+    // the door stayed open with no page using it and no captcha. Leads come from the chat only.
     // The notify route ends in a star (see wrangler.jsonc), so other paths under it land here.
     return json(404, { ok: false, error: "path" });
   },
@@ -257,6 +193,7 @@ const handler = {
         .bind(`-${KEEP_DAYS} days`)
         .run();
     }
+    await env.DB.prepare("DELETE FROM hits WHERE at < strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-1 day')").run();
     // A notify address has done its job a month after the message went out, and waits a year at most.
     await env.DB.prepare(
       `DELETE FROM subscribers WHERE notified_at < strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-30 days')

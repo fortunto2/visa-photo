@@ -92,6 +92,7 @@ const toolParam = { toolparamdescription: "The question, in the person's own wor
 
 <script>
   import { track } from "../lib/analytics";
+  import { turnstileFor } from "superduper-site-kit/turnstile-client";
 
   /*
    * The funnel: consult_teaser_clicked (the card at the top, counted by markup) → consult_opened →
@@ -109,6 +110,7 @@ const toolParam = { toolparamdescription: "The question, in the person's own wor
     const placement = `${d.country}:${d.doc}`;
     const variant = document.documentElement.dataset.cv ?? "1";
     let chatId: string | null = null;
+    const captcha = turnstileFor(form, { action: "chat" });
     let sent = 0;
 
     // Seen, not just rendered: the share of people who saw the hook and opened it is the comparison.
@@ -161,10 +163,13 @@ const toolParam = { toolparamdescription: "The question, in the person's own wor
       if (++sent === 1) track("consult_started", { placement, variant });
 
       try {
+        // A new chat carries a Turnstile token (workers/leads/src/guard.ts); later turns name the chat.
+        const turnstile = chatId ? "" : await captcha.token();
+        if (!chatId && !turnstile) throw new Error("captcha");
         const res = await fetch("/api/chat", {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({ chatId, message, lang: d.lang, page: location.pathname, country: d.country, doc: d.doc, variant }),
+          body: JSON.stringify({ chatId, message, lang: d.lang, page: location.pathname, country: d.country, doc: d.doc, variant, turnstile }),
         });
         if (!res.ok) throw new Error(String(res.status));
         const r = (await res.json()) as { chatId: string; reply: string | null; closed: boolean; lead: boolean };
@@ -178,11 +183,12 @@ const toolParam = { toolparamdescription: "The question, in the person's own wor
           return;
         }
       } catch (e) {
-        // An HTTP status (403 origin, 429 rate, 400 message, 502 model, 503 budget) or "network".
+        // An HTTP status (403 origin, 429 rate, 400 message or captcha, 502 model, 503 budget), "captcha" or "network".
         const reason = String((e as Error).message);
-        track("consult_failed", { placement, variant, reason: /^\d{3}$/.test(reason) ? reason : "network" });
+        track("consult_failed", { placement, variant, reason: /^\d{3}$|^captcha$/.test(reason) ? reason : "network" });
         answer.classList.remove("wait");
         answer.textContent = d.failed ?? "";
+        if (!chatId) captcha.reset();
       }
       button.disabled = false;
       input.focus();

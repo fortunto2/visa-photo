@@ -13,6 +13,8 @@
  * itself (malformed, suppressed, bounced) is marked with the reason and skipped; any other refusal
  * (daily quota, rate limit, sending not enabled) ends the run, and the next hour carries on.
  *
+ * mail-gate: allow no public door: a row inserted by hand starts it, and it mails only the notify list (guard.ts guards sign-ups)
+ *
  * Sending to addresses outside the account needs Cloudflare Email Sending on visayes.app: the
  * Workers Paid plan and `npx wrangler email sending enable visayes.app`. Without it every send is
  * refused, the run stops at the first address, and nobody is marked.
