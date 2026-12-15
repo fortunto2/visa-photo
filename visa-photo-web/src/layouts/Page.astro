@@ -116,6 +116,12 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
 
     <!-- superduper-site-kit: the queue stub (an event can fire before the deferred script loads) and the counter. -->
     <Analytics source={SITE.analytics.source} script={SITE.analytics.src} />
+    <script>
+      if ('modelContext' in document || 'modelContext' in navigator) {
+        void import('superduper-site-kit/webmcp').then(({ registerPublicTools }) =>
+          registerPublicTools(['get_photo_spec', 'search', 'read', 'ask_link']));
+      }
+    </script>
   </head>
 
   <body>
