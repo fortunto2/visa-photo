@@ -155,7 +155,11 @@ function describe(d: Doc): string {
   ].filter(Boolean).join("\n");
 }
 
-export const onRequest = async ({ request, env }: { request: Request; env: Env }): Promise<Response> => {
+import { countMcp } from "superduper-site-kit/mcp-events";
+
+export const onRequest = async (ctx: { request: Request; env: Env; waitUntil(p: Promise<unknown>): void }): Promise<Response> => {
+  const { request, env } = ctx;
+  countMcp("visaphoto", request, TOOLS, p => ctx.waitUntil(p));
   if (request.method === "OPTIONS") return json({}, 204);
   if (request.method !== "POST") {
     return json({ error: "This MCP endpoint is POST-only; it is stateless and opens no stream." }, 405);
