@@ -125,7 +125,8 @@ async function cacheModel(id: string, data: ArrayBuffer | Blob): Promise<void> {
  * and thrown away on every mount.
  */
 export async function cachedModelIds(): Promise<Set<string>> {
-  const db = await openDB();
+  const db = await openDB().catch(() => null);
+  if (!db) return new Set();
   return new Promise((resolve) => {
     const req = db.transaction(STORE_NAME, "readonly").objectStore(STORE_NAME).getAllKeys();
     req.onsuccess = () => resolve(new Set(req.result as string[]));
@@ -157,6 +158,8 @@ export async function ensureModel(
   model: { id: string; url: string; sizeMb: number },
   onProgress?: (loaded: number, total: number) => void,
 ): Promise<void> {
+  // A prefetch must be able to persist the download.
+  await openDB();
   if (await isModelCached(model.id)) return;
 
   const resp = await fetch(model.url);
@@ -229,6 +232,12 @@ const DEFAULT_MODEL_KEY = "visaspec:default-model";
  */
 /** Bytes for any cached asset, downloading first if needed. Used by the face landmarker. */
 export async function assetBytes(asset: CachedAsset): Promise<ArrayBuffer> {
+  // Storage can be disabled even when the browser supports face detection.
+  if (!(await openDB().catch(() => null))) {
+    const response = await fetch(asset.url);
+    if (!response.ok) throw new Error(`Download failed: ${response.status}`);
+    return response.arrayBuffer();
+  }
   const cached = await getCachedModel(asset.id);
   if (cached) return cached instanceof Blob ? cached.arrayBuffer() : cached;
   await ensureModel(asset);
